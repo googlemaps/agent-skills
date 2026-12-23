@@ -10,6 +10,10 @@ directly.
 | Skill | Use it to |
 | :---- | :-------- |
 | [`migrating-navsdk-7x-to-8x-android`](./migrating-navsdk-7x-to-8x-android/SKILL.md) | Upgrade an Android app from Navigation SDK 7.x to 8.0. |
+| [`migrating-to-navigation-sdk-play-services-android`](./migrating-to-navigation-sdk-play-services-android/SKILL.md) | Move an Android app from the standalone Navigation SDK to the Navigation SDK in Google Play services (`play-services-navigation`). |
+
+> **Note:** The Navigation SDK in Google Play services (`play-services-navigation`)
+> isn't available externally yet. It will be released in preview soon.
 
 ## Installation
 
