@@ -26,8 +26,7 @@ Play services** (`com.google.android.gms.navigation`).
 
 ## 🚀 Primary Migration Orchestration Workflow
 
-Follow this sequential checklist to migrate your application. Satisfy each
-checkpoint before proceeding.
+Follow these steps in order.
 
 --------------------------------------------------------------------------------
 
@@ -39,7 +38,11 @@ Replace the static fat AAR artifact with the Play services NavSDK artifact in
 your app-level module `build.gradle` (or `build.gradle.kts`), rather than the
 root project build file.
 
-Set `<version>` to the latest release.
+Set `<version>` to the latest release. If the project uses a version catalog
+(`gradle/libs.versions.toml`), change the library entry there. Keep your
+`com.google.android.geo.API_KEY` metadata. For Cronet and other dependencies
+the standalone SDK needed, see
+[references/project_setup.md](references/project_setup.md#other-dependencies).
 
 **Kotlin DSL (`build.gradle.kts`)** (for Groovy `build.gradle`, see
 [references/project_setup.md](references/project_setup.md#gradle-groovy)):
@@ -79,9 +82,9 @@ details.
     -   `com.google.android.libraries.navigation.layoutcustomization.*` ->
         `com.google.android.gms.navigation.layoutcustomization.*` (see the
         `layoutcustomization` notes in
-        [references/package_mapping.md](references/package_mapping.md) for
-        `LayoutParams.isHighPriority()`/`setHighPriority(boolean)` and
-        `StyleValues` module-load timing caveats).
+        [references/package_mapping.md](references/package_mapping.md):
+        `lp.isHighPriority = true` becomes `lp.setHighPriority(true)`, and
+        `StyleValues` has module-load timing caveats).
 
 *   **Layout XML:** Class names in XML are not checked at compile time and only
     fail when the layout is inflated. Rename them too:
@@ -104,7 +107,7 @@ details.
     the original, change only `applicationId` (or `applicationIdSuffix`). If
     `namespace` or the manifest `package` changes, fully qualify relative
     component names; see
-    [references/project_setup.md](references/project_setup.md#application-id).
+    [references/project_setup.md](references/project_setup.md#package-and-application-id-changes).
 
 --------------------------------------------------------------------------------
 
@@ -186,12 +189,22 @@ map is served by the wrong module.
 Run `./gradlew :app:dependencies` and confirm `play-services-maps` no longer
 appears.
 
+#### Step 1.7: Kotlin Nullability and Tests
+
+The Play services NavSDK annotates its API as `@NonNull`/`@Nullable`, unlike the
+standalone SDK's platform types. In Kotlin, pass non-null listeners (for example
+`arrivalListener?.let { navigator.addArrivalListener(it) }`) and declare
+`NavigationLayoutDelegate` override parameters as non-null, or the compiler
+reports `overrides nothing`. Rename the standalone classes in unit and
+instrumented tests too; see
+[references/project_setup.md](references/project_setup.md#tests).
+
 --------------------------------------------------------------------------------
 
 ### 📦 Phase 2: Upfront SDK Initialization (`NavigationSdkInitializer`)
 
 Unlike the static SDK, the Play services NavSDK requires initializing the SDK
-using `NavigationSdkInitializer` to stage the dynamic module and handle network
+using `NavigationSdkInitializer` to prepare the navigation module and handle network
 or storage negotiations **before calling or using any of the following entry
 points**:
 
@@ -206,8 +219,8 @@ points**:
 
 > [!IMPORTANT] Attempting to call `NavigationApi.getNavigator(...)`, instantiate
 > `NavigationView`/`NavigationFragment`, or request `GoogleMap` before
-> `NavigationSdkInitializer` completes initialization will fail because the GMS
-> Core dynamic module is not staged.
+> `NavigationSdkInitializer` completes initialization fails because the Google
+> Play services navigation module isn't ready yet.
 
 Read [references/module_install_guide.md](references/module_install_guide.md)
 for full details.
@@ -228,7 +241,9 @@ initialization finishes. Two common patterns:
     Android kills the app in the background and later restores a navigation
     screen directly, that screen is created without passing through the
     launcher. Either check `isInitialized()` in those screens and initialize
-    there too, or route the restored screen back through the launcher.
+    there too, or route the restored screen back through the launcher. If you
+    `finish()` from `onCreate()`, `onDestroy()` still runs, so null-guard
+    lifecycle calls to `NavigationView`, `MapView` or `StreetViewPanoramaView`.
 
 Adding the view or fragment from code after `onSuccess()` (instead of declaring
 it in XML) avoids the problem entirely.
@@ -261,12 +276,6 @@ Call `NavigationApi.getNavigator(...)` from `onSuccess()` (or when
 Java and Kotlin examples are in
 [references/package_mapping.md](references/package_mapping.md#navigationapierrorcode-values).
 
-> [!NOTE] `NavigationApi.ErrorCode` defines `NOT_AUTHORIZED`,
-> `TERMS_NOT_ACCEPTED`, `NETWORK_ERROR`, `LOCATION_PERMISSION_MISSING`, and
-> `PLAY_SERVICES_MODULE_NOT_AVAILABLE`. Module staging failures during
-> `NavigationSdkInitializer.initialize(...)` are reported separately through
-> `InitializationErrorCode`.
-
 #### Step 3.2: `setDestination` / `setDestinations` Route Description Load Callback
 
 The static NavSDK returned `ListenableResultFuture<RouteStatus>` from
@@ -281,12 +290,10 @@ Java and Kotlin before/after examples are in
 
 The static NavSDK `Simulator.simulateLocationsAlongNewRoute(...)` overloads
 returned `ListenableResultFuture<RouteStatus>`. In the **Play services NavSDK**,
-these overloads are removed. Use the overloads that take a trailing
-`RouteDescriptionLoadCallback` and return `void`:
-
-Simulation starts only when the callback receives `Navigator.RouteStatus.OK`.
+these overloads are removed; use the ones that take a trailing
+`RouteDescriptionLoadCallback`. Simulation starts only when the callback receives `Navigator.RouteStatus.OK`.
 The three overloads and a Java example are in
-[references/package_mapping.md](references/package_mapping.md#simulator-simulatelocationsalongnewroute).
+[references/package_mapping.md](references/package_mapping.md#simulatorsimulatelocationsalongnewroute).
 
 #### Step 3.4: `setAudioGuidance(int)` Removed — Use `setAudioGuidanceSettings(...)`
 
@@ -294,21 +301,10 @@ The static NavSDK configured audio through `Navigator.setAudioGuidance(int)`,
 taking a bitwise combination of `Navigator.AudioGuidance` flags. **Neither the
 method nor the `Navigator.AudioGuidance` flag constants exist in the Play
 services NavSDK.** Replace every call with
-`setAudioGuidanceSettings(AudioGuidanceSettings)`, which expresses the same
-configuration as named, type-safe builder properties.
+`setAudioGuidanceSettings(AudioGuidanceSettings)`.
 
-Map the old flags as follows:
-
-Static NavSDK flag                        | Play services NavSDK equivalent when the flag is set       | Play services NavSDK equivalent when the flag is absent
-:---------------------------------------- | :--------------------------------------------------------- | :------------------------------------------------------
-`AudioGuidance.SILENT`                    | `.setGuidanceMode(GuidanceMode.SILENT)`                    | n/a (`SILENT` is the zero value)
-`AudioGuidance.VOICE_ALERTS_ONLY`         | `.setGuidanceMode(GuidanceMode.VOICE_ALERTS_ONLY)`         | n/a
-`AudioGuidance.VOICE_ALERTS_AND_GUIDANCE` | `.setGuidanceMode(GuidanceMode.VOICE_ALERTS_AND_GUIDANCE)` | n/a
-`AudioGuidance.VIBRATION`                 | `.setVibrationEnabled(true)`                               | `.setVibrationEnabled(false)`
-`AudioGuidance.BLUETOOTH_AUDIO`           | `.setBluetoothAudioEnabled(true)`                          | `.setBluetoothAudioEnabled(false)`
-
-Because the old API packed these into one integer, a single call frequently maps
-to several builder properties.
+Map each old flag, including the ones the old bitmask omitted, with the table in
+[references/package_mapping.md](references/package_mapping.md#setaudioguidance-int-flags---audioguidancesettings).
 
 > [!WARNING] The two APIs have opposite defaults. The static flag API was
 > **additive from zero** — an unset flag meant "off". `AudioGuidanceSettings
@@ -357,9 +353,7 @@ Code that references them fails compilation and must be removed or rewritten:
     pre-computed route, pass the token via
     `CustomRoutesOptions.builder().setRouteToken(token)` to
     `setDestinations(destinations, customRoutesOptions, callback)`.
-*   **Navigation updates options:** `NavigationUpdatesOptions` and
-    `Navigator.registerServiceForNavUpdates(String, String,
-    NavigationUpdatesOptions)`.
+
 *   **`NavigationView` constructors:** `NavigationView(Context, AttributeSet,
     GoogleMapOptions)` and `NavigationView(Context, AttributeSet, int,
     GoogleMapOptions)`. Use `NavigationView(Context, GoogleMapOptions)` for
@@ -373,6 +367,13 @@ Code that references them fails compilation and must be removed or rewritten:
     TermsAndConditionsCheckOption.SKIPPED)` from a visible `Activity` (so driver
     awareness/terms dialogs can show); see
     [references/package_mapping.md](references/package_mapping.md).
+
+> [!IMPORTANT] **Coming in a future release:** turn-by-turn data forwarding
+> (`registerServiceForNavUpdates(...)`, `unregisterServiceForNavUpdates()`,
+> `mapsplatform.turnbyturn.*`), the agentic tools API (`navigation.agentic.*`)
+> and Android Auto (`NavigationViewForAuto`) aren't available yet. Don't delete these features silently: ask the developer
+> whether to stay on the standalone SDK for now or migrate with them turned off.
+> See [references/package_mapping.md](references/package_mapping.md#coming-in-a-future-release).
 
 #### Step 3.7: Handle a Missing Navigation Module in `NavigationView` / `NavigationFragment`
 
@@ -453,12 +454,12 @@ by the `play-services-navigation` AAR artifact into your application build when
     `getForegroundServiceManager(...)` calls to run inside or after
     `NavigatorListener.onNavigatorReady(Navigator)`.
 -   [ ] **Removed / Unsupported APIs:** No remaining references to the APIs
-    listed in Step 3.6 (route tokens, `NavigationUpdatesOptions`, removed
-    constructors, `StylingOptions` header methods, `getNavigatorNoToS`) or to
+    listed in Step 3.6 (route tokens, removed constructors, `StylingOptions` header
+    methods, `getNavigatorNoToS`; coming-soon APIs as the developer chose) or to
     `RuntimeRemoteException` (Step 1.3).
--   [ ] **Missing module handling:** Screens that host `NavigationView` or
-    `NavigationFragment` register `OnNavigationModuleNotAvailableListener` and
-    show a fallback instead of an empty container (Step 3.7).
+-   [ ] **Missing module handling:** At least the primary navigation screens
+    register `OnNavigationModuleNotAvailableListener` and show a fallback
+    instead of an empty container (Step 3.7).
 -   [ ] **Build & Proguard:** App compiles cleanly in debug & release variants.
 -   [ ] **On-device check:** On a device with Google Play services, the app
     launches, initializes and shows a map. To confirm the map and navigation are

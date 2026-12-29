@@ -1,7 +1,7 @@
 # Navigation SDK Initialization & Staging Guide (`NavigationSdkInitializer`)
 
 In the **Navigation SDK in Google Play services**, upfront module staging,
-network negotiation, and dynamic module preparation are managed via
+network negotiation, and navigation module preparation are managed via
 `NavigationSdkInitializer`.
 
 Client applications **MUST** initialize the SDK using `NavigationSdkInitializer`
@@ -19,8 +19,8 @@ before invoking or using any of the following navigation entry points:
 
 > [!CAUTION] Attempting to call `NavigationApi.getNavigator(...)`, inflate
 > `NavigationView`/`NavigationFragment`, or request `GoogleMap` prior to
-> `NavigationSdkInitializer` completing initialization will fail because the GMS
-> Core dynamic module has not been staged.
+> `NavigationSdkInitializer` completing initialization fails because the Google
+> Play services navigation module isn't ready yet.
 
 --------------------------------------------------------------------------------
 
@@ -65,6 +65,12 @@ networks or low storage.
     `PendingIntent`. For non-user-resolvable error codes (`MODULE_NOT_AVAILABLE`
     or `UNKNOWN`), do not call `getInitializationIntent(...)`; fall back
     gracefully (or log and report the error).
+5.  When the resolution activity returns (`onActivityResult` with your request
+    code, or an `ActivityResultContracts.StartIntentSenderForResult` callback),
+    call `initialize(...)` again once, without requesting another resolution
+    intent. Don't assume the module is ready just because the resolution UI
+    closed, and if the retry still fails, show a fallback instead of prompting
+    again (otherwise a user who cancels sees the dialog in a loop).
 
 --------------------------------------------------------------------------------
 
@@ -182,6 +188,34 @@ public class NavigationInitializer {
 
 --------------------------------------------------------------------------------
 
+Retry once after the resolution UI returns (request code `9001` above). Don't
+call `getInitializationIntent(...)` again from this path, so a user who cancels
+isn't prompted in a loop:
+
+```java
+@Override
+protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+  super.onActivityResult(requestCode, resultCode, data);
+  if (requestCode != 9001) {
+    return;
+  }
+  // The user may have freed storage or canceled; check again instead of assuming success.
+  NavigationSdkInitializer.getInstance().initialize(
+      getApplicationContext(),
+      new InitializationCallback() {
+        @Override
+        public void onSuccess() {
+          startNavigation(); // For example, call NavigationApi.getNavigator(...).
+        }
+
+        @Override
+        public void onFailure(@InitializationErrorCode int errorCode) {
+          showNavigationUnavailable(errorCode); // Don't prompt again here.
+        }
+      });
+}
+```
+
 ### Kotlin
 
 ```kotlin
@@ -286,6 +320,29 @@ object NavigationInitializer {
         }
     )
   }
+}
+```
+
+Retry once after the resolution UI returns (request code `9001` above), without
+requesting another resolution intent:
+
+```kotlin
+override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+  super.onActivityResult(requestCode, resultCode, data)
+  if (requestCode != 9001) return
+  // The user may have freed storage or canceled; check again instead of assuming success.
+  NavigationSdkInitializer.getInstance().initialize(
+      applicationContext,
+      object : InitializationCallback {
+        override fun onSuccess() {
+          startNavigation() // For example, call NavigationApi.getNavigator(...).
+        }
+
+        override fun onFailure(@InitializationErrorCode errorCode: Int) {
+          showNavigationUnavailable(errorCode) // Don't prompt again here.
+        }
+      }
+  )
 }
 ```
 

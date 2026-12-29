@@ -170,7 +170,7 @@ names; only the package differs
     })
     ```
 
-#### `Simulator.simulateLocationsAlongNewRoute` {#simulator-simulatelocationsalongnewroute}
+#### `Simulator.simulateLocationsAlongNewRoute`
 
 The overloads returning `ListenableResultFuture<RouteStatus>` are removed. Use
 the overloads that take a trailing `RouteDescriptionLoadCallback` and return
@@ -222,13 +222,16 @@ navigator.getSimulator().simulateLocationsAlongNewRoute(
             .build());
     ```
 
-    Static `Navigator.AudioGuidance` flag | Play services NavSDK `AudioGuidanceSettings.Builder`
-    :------------------------------------ | :---------------------------------------------------
-    `SILENT`                              | `setGuidanceMode(GuidanceMode.SILENT)`
-    `VOICE_ALERTS_ONLY`                   | `setGuidanceMode(GuidanceMode.VOICE_ALERTS_ONLY)`
-    `VOICE_ALERTS_AND_GUIDANCE`           | `setGuidanceMode(GuidanceMode.VOICE_ALERTS_AND_GUIDANCE)`
-    `VIBRATION`                           | `setVibrationEnabled(true)`
-    `BLUETOOTH_AUDIO`                     | `setBluetoothAudioEnabled(true)`
+    Static NavSDK flag                        | Play services NavSDK equivalent when the flag is set       | Play services NavSDK equivalent when the flag is absent
+    :---------------------------------------- | :--------------------------------------------------------- | :------------------------------------------------------
+    `AudioGuidance.SILENT`                    | `.setGuidanceMode(GuidanceMode.SILENT)`                    | n/a (`SILENT` is the zero value)
+    `AudioGuidance.VOICE_ALERTS_ONLY`         | `.setGuidanceMode(GuidanceMode.VOICE_ALERTS_ONLY)`         | n/a
+    `AudioGuidance.VOICE_ALERTS_AND_GUIDANCE` | `.setGuidanceMode(GuidanceMode.VOICE_ALERTS_AND_GUIDANCE)` | n/a
+    `AudioGuidance.VIBRATION`                 | `.setVibrationEnabled(true)`                               | `.setVibrationEnabled(false)`
+    `AudioGuidance.BLUETOOTH_AUDIO`           | `.setBluetoothAudioEnabled(true)`                          | `.setBluetoothAudioEnabled(false)`
+
+    Because the old API packed these into one integer, a single call often maps
+    to several builder properties.
 
     The defaults are inverted between the two APIs. The flag bitmask was
     additive from zero, but `AudioGuidanceSettings.builder()` returns a builder
@@ -408,17 +411,16 @@ currently:
 
 *   **`DirectionsListView`**: Not supported yet in the public Play services
     NavSDK.
-*   **`registerServiceForNavUpdates` / `unregisterServiceForNavUpdates`**: Not
-    supported yet in the public Play services NavSDK. This includes
-    `NavigationUpdatesOptions` and the
-    `registerServiceForNavUpdates(String, String, NavigationUpdatesOptions)`
-    overload.
+*   **Turn-by-turn data forwarding** and the **agentic tools API**: coming in a
+    future release; see
+    [Coming in a future release](#coming-in-a-future-release) below.
 *   **Route token navigation**: `Navigator.setDestinationsWithToken(...)`,
     `RouteTokenExecutionDetails`, `RouteTokenResolvedParameters`, and
     `RouteDescription.getRouteTokenExecutionDetails()`. Use
     `CustomRoutesOptions.builder().setRouteToken(...)` with
     `setDestinations(...)` instead.
-*   **`NavigationViewForAuto`**: Not supported yet in the Play services NavSDK.
+*   **`NavigationViewForAuto`**: coming in a future release; see
+    [Coming in a future release](#coming-in-a-future-release) below.
 *   **`NavigationApi.getNavigatorNoToS(Application, NavigatorListener)`**: Not
     available in the Play services NavSDK. Use
     `NavigationApi.getNavigator(activity, listener,
@@ -445,3 +447,63 @@ supported.
     `FollowMyLocationOptions`**: Custom follow-my-location options (such as zoom
     level) are not supported in the public Play services NavSDK. Use
     `GoogleMap.followMyLocation(int)` instead.
+
+--------------------------------------------------------------------------------
+
+## Kotlin Nullability
+
+The Play services NavSDK annotates parameters and return values as
+`@NonNull`/`@Nullable`, whereas the standalone SDK exposed platform types. Kotlin
+code that compiled before can fail after the rename:
+
+*   **Listener methods:** `addArrivalListener`, `removeArrivalListener`,
+    `addRouteChangedListener` and similar methods take non-null listeners.
+    Passing a nullable field fails with `Argument type mismatch`. Use
+    `arrivalListener?.let { navigator.addArrivalListener(it) }`, or keep
+    listeners in non-null `val`s.
+*   **`NavigationLayoutDelegate` overrides:** declare parameters as non-null
+    (`newState: NavigationReadyUiState`, not `NavigationReadyUiState?`).
+    Otherwise the compiler reports that the method `overrides nothing`.
+
+--------------------------------------------------------------------------------
+
+## Coming in a Future Release
+
+These standalone NavSDK features aren't in the Play services NavSDK yet, but
+support is planned for a future release. New APIs ship in the
+`play-services-navigation` client library (see the
+[Google Play services release notes](https://developers.google.com/android/guides/releases)),
+and the navigation module that implements them is updated through Google Play
+services (see the
+[Google System Services release notes](https://support.google.com/product-documentation/answer/14343500)).
+A feature is available once your app uses a client library version that
+includes the API and the device has a module version that supports it.
+
+*   **Turn-by-turn data forwarding:** every
+    `Navigator.registerServiceForNavUpdates(...)` overload (including
+    `(String, String, int)` and `(String, String, NavigationUpdatesOptions)`),
+    `unregisterServiceForNavUpdates()`, `NavigationUpdatesOptions`, and the
+    `com.google.android.libraries.mapsplatform.turnbyturn` package
+    (`TurnByTurnManager`, `NavInfo`, `StepInfo`, `Maneuver`).
+*   **Agentic tools API:** `com.google.android.libraries.navigation.agentic.*`
+    (`ToolExecutor`, `ToolName`, `ToolResult`, `ToolExecutionCallback`,
+    `ToolErrorCode`, `ToolExecutionException`, `ToolDescriptor`).
+*   **Android Auto:** `NavigationViewForAuto`.
+
+If the app uses one of these, don't rename its imports (the classes don't exist
+under `com.google.android.gms.navigation`) and don't delete the feature without
+asking. Explain the gap to the developer and let them choose:
+
+1.  **Wait:** if the feature is essential (for example, a companion display
+    that depends on forwarded `NavInfo`, or a voice assistant built on
+    `ToolExecutor`), keep the app on the standalone NavSDK for now and migrate
+    when support lands.
+2.  **Migrate with the feature turned off:** keep the feature's code behind a
+    small interface, a feature flag, or a build variant so it's easy to restore.
+    In the Play services build, hide its UI entry points, and leave out services
+    and manifest entries that only the feature needs (for example the service
+    that receives forwarded navigation updates). Tell users the feature is
+    temporarily unavailable rather than failing silently.
+
+Note the choice and any disabled features in the migration summary so they're
+restored once support ships.
